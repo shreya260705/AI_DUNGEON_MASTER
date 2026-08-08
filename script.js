@@ -1,6 +1,6 @@
 // ======== CONFIGURATION ======== //
-const HF_API_TOKEN = import.meta.env.VITE_HF_API_TOKEN
-const AI_MODEL = "mistralai/Mistral-7B-Instruct-v0.1";
+const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY
+const AI_MODEL = "gemini-3.5-flash"; // or "gemini-3.5-pro" for deep reasoning (when available)
 const SAVE_KEY = "ai_dm_chat_history";
 
 // Fallback responses when API fails
@@ -124,7 +124,7 @@ async function sendMessage() {
 
     try {
         const prompt = buildPrompt(conversationHistory);
-        const response = await callHuggingFaceAPI(prompt);
+        const response = await callGeminiAPI(prompt);
         
         // Clean up the response
         let cleanResponse = cleanAIResponse(response);
@@ -158,16 +158,17 @@ async function sendMessage() {
 
 // Build the prompt for the AI
 function buildPrompt(history) {
-    let prompt = `<s>[INST] <<SYS>>
-    You are an expert fantasy RPG Dungeon Master. Follow these rules:
-    - Always respond with vivid 3-5 sentence descriptions
-    - Include sensory details (sights, sounds, smells)
-    - Advance the story based on player actions
-    - Maintain consistent world-building
-    - Address players by name when appropriate
-    - Create meaningful choices and consequences
-    - Develop interesting NPCs with personalities
-    <</SYS>>\n\n`;
+    let prompt = `You are an expert fantasy RPG Dungeon Master. Follow these rules:
+- Always respond with detailed, immersive, and vivid descriptions (around 2-3 paragraphs)
+- Keep the story engaging and allow the players room to act
+- Include sensory details (sights, sounds, smells)
+- Advance the story based on player actions
+- Maintain consistent world-building
+- Address players by name when appropriate
+- Create meaningful choices and consequences
+- Develop interesting NPCs with personalities
+
+`;
     
     // Add campaign context
     const campaignName = document.getElementById('campaign-name').value.trim() || "Unnamed Adventure";
@@ -195,7 +196,7 @@ function buildPrompt(history) {
         }
     });
     
-    prompt += "\nWhat happens next? Describe in vivid detail, advancing the story. [/INST] DM: ";
+    prompt += "\nWhat happens next? Describe in vivid detail, advancing the story. DM: ";
     return prompt;
 }
 
@@ -228,38 +229,47 @@ function cleanAIResponse(response) {
     return cleanText.trim();
 }
 
-// Call Hugging Face API
-async function callHuggingFaceAPI(prompt) {
+// Call Gemini API
+async function callGeminiAPI(prompt) {
     try {
-        const response = await fetch(
-            `https://api-inference.huggingface.co/models/${AI_MODEL}`,
-            {
-                method: "POST",
-                headers: { 
-                    "Authorization": `Bearer ${HF_API_TOKEN}`,
-                    "Content-Type": "application/json" 
-                },
-                body: JSON.stringify({ 
-                    inputs: prompt,
-                    parameters: {
-                        max_new_tokens: 400,
-                        temperature: 0.7,
-                        top_p: 0.9,
-                        repetition_penalty: 1.15,
-                        do_sample: true,
-                        return_full_text: false
-                    }
-                })
-            }
-        );
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${AI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
+        
+        const response = await fetch(url, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                contents: [{
+                    parts: [{
+                        text: prompt
+                    }]
+                }],
+                generationConfig: {
+                    temperature: 0.7,
+                    topK: 40,
+                    topP: 0.9,
+                    maxOutputTokens: 4000,
+                }
+            })
+        });
         
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.error || "API request failed");
+            throw new Error(error.error?.message || "API request failed");
         }
         
         const data = await response.json();
-        return data[0]?.generated_text || "I couldn't generate a response.";
+        
+        // Extract the generated text from Gemini's response
+        if (data.candidates && data.candidates.length > 0) {
+            const candidate = data.candidates[0];
+            if (candidate.content && candidate.content.parts && candidate.content.parts.length > 0) {
+                return candidate.content.parts[0].text || "I couldn't generate a response.";
+            }
+        }
+        
+        throw new Error("No response generated");
     } catch (error) {
         console.error("API Call Failed:", error);
         throw error;
@@ -412,20 +422,18 @@ async function generateInitialScene(campaignName, storyline) {
     apiStatus.textContent = "Generating initial scene...";
 
     try {
-        const initialPrompt = `<s>[INST] <<SYS>>
-        You are an expert fantasy RPG Dungeon Master starting a new campaign called "${campaignName}".
-        Create a vivid opening scene with sensory details that introduces:
-        - The setting
-        - At least 3 interesting NPCs
-        - Potential plot hooks
-        - The player characters: ${players.map(p => p.name).join(', ')}
+        const initialPrompt = `You are an expert fantasy RPG Dungeon Master starting a new campaign called "${campaignName}".
+Create a vivid opening scene with sensory details that introduces:
+- The setting
+- At least 3 interesting NPCs
+- Potential plot hooks
+- The player characters: ${players.map(p => p.name).join(', ')}
+
+Starting scenario: ${storyline}
+
+Describe the opening scene in detailed, vivid paragraphs (around 2-3 paragraphs), setting a rich atmosphere. DM: `;
         
-        Starting scenario: ${storyline}
-        <</SYS>>
-        
-        Describe the opening scene in 3-5 detailed sentences. [/INST] DM: `;
-        
-        const response = await callHuggingFaceAPI(initialPrompt);
+        const response = await callGeminiAPI(initialPrompt);
         const cleanResponse = cleanAIResponse(response);
         
         removeLoadingMessage();

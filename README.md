@@ -36,7 +36,7 @@ npm install
 
 ### 3. Setup Environment Variables
 
-- Go to [Hugging Face](https://huggingface.co/settings/tokens) and create your own API key.
+- Go to [Google AI Studio](https://aistudio.google.com/app/apikey) and create your own API key.
 - Open the `.env.example` file and paste your API key like this:
 
 ```
@@ -52,11 +52,9 @@ For windows manually rename it.
 
 ### 4. Start the Development Server
 
-```bash
-npm run dev
-```
 
-Visit `http://localhost:5173` in your browser to explore the AI Dungeon Master!
+
+Run in your browser to explore the AI Dungeon Master!
 
 ---
 
